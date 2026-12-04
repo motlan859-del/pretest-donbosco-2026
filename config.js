@@ -1,0 +1,1 @@
+window.QUIZ_API = 'https://script.google.com/macros/s/AKfycbw-X7qIVEHVKK-hKIx39t15x3oofmbenVZYk0LUNbY-KU1Tif4AFC9rP_m96NtMTi55/exec';
