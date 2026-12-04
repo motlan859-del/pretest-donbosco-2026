@@ -1,120 +1,40 @@
 'use strict';
-const $=id=>document.getElementById(id);
-let quiz=null, identity=null, attempt=null, answers=Object.create(null), busy=false, pending=null;
-const STORAGE_KEY='quiz-v3-pending:'+String(window.QUIZ_API);
-const letters=['A','B','C','D'];
-const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const MAX_TRIES=5;
-const randomWait=(low,high)=>Math.round(low+Math.random()*(high-low));
-function transient(err){return err.retryable===true||/Server sedang sibuk|Layanan belum dapat memproses/i.test(err.message||'');}
-function temporary(msg){const err=new Error(msg);err.retryable=true;return err;}
-async function apiRetry(payload,notify,initialMax){
-  await pause(randomWait(0,initialMax));
-  for(let n=1;n<=MAX_TRIES;n++){
-    notify(n,0);
-    try{return await api(payload);}
-    catch(err){
-      if(!transient(err)||n===MAX_TRIES)throw err;
-      const delay=randomWait(1000*2**(n-1),3500*2**(n-1));
-      notify(n,delay);await pause(delay);
-    }
-  }
-}
-
-function notice(msg=''){ $('notice').textContent=msg; $('notice').hidden=!msg; }
-function show(id){['intro','quiz','result'].forEach(x=>$(x).hidden=x!==id); document.body.classList.toggle('completed',id==='result');$('hero').hidden=id==='intro';window.scrollTo(0,0);}
-function uuid(){return crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return (c==='x'?r:(r&3)|8).toString(16);});}
-async function api(payload){
-  const url=window.QUIZ_API;
-  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url||'')) throw new Error('Admin belum mengatur URL Web App pada config.js.');
-  const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),60000);
-  try{
-    const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(payload),redirect:'follow',credentials:'omit',signal:ctrl.signal});
-    if(!res.ok){const msg='Server tidak dapat diakses (HTTP '+res.status+').';throw (res.status===429||res.status===408||res.status>=500)?temporary(msg):new Error(msg);}
-    let data;try{data=await res.json();}catch(_){throw temporary('Respons server belum valid. Periksa akses Anyone dan URL /exec.');}
-    if(!data.ok){const err=new Error(data.error||'Permintaan gagal.');err.code=data.code;throw err;}
-    return data;
-  }catch(err){if(err.name==='AbortError')throw temporary('Waktu respons habis. Coba kembali.');if(err instanceof TypeError)throw temporary('Koneksi gagal. Periksa internet atau pengaturan deployment Google Apps Script.');throw err;}finally{clearTimeout(timer);}
-}
-function update(){const n=Object.keys(answers).length,t=quiz.questions.length;$('progress').max=t;$('progress').value=n;$('progress-text').textContent=`${n} / ${t}`;$('remaining').textContent=n===t?'Semua soal sudah dijawab. Anda dapat mengirim jawaban.':`${t-n} soal belum dijawab.`;$('submit-btn').disabled=busy||n!==t;}
-function render(){
-  $('hero-title').textContent=quiz.title;$('hero-desc').textContent=quiz.description||'Pilih jawaban yang paling tepat.';
-  $('participant').textContent=identity.name+' · '+identity.school;$('instructions').textContent=`${quiz.questions.length} soal · Batas ketuntasan ${quiz.pass}`;
-  const container=$('questions');container.replaceChildren();
-  quiz.questions.forEach((q,i)=>{
-    const fs=document.createElement('fieldset');fs.className='panel';const legend=document.createElement('legend');const num=document.createElement('span');num.className='question-number';num.textContent=(i+1)+'. ';legend.append(num,document.createTextNode(q.text));fs.append(legend);
-    q.options.forEach((opt,j)=>{const label=document.createElement('label');label.className='choice';const inp=document.createElement('input');inp.type='radio';inp.name='question-'+i;inp.value=letters[j];inp.required=true;inp.addEventListener('change',()=>{answers[q.id]=inp.value;update();});const text=document.createElement('span');const prefix=document.createElement('b');prefix.textContent=letters[j]+'.';text.append(prefix,document.createTextNode(' '+opt));label.append(inp,text);fs.append(label);});container.append(fs);
-  });update();
-}
-function lockAnswers(locked){$('questions').querySelectorAll('input').forEach(x=>x.disabled=locked);}
-$('start-form').addEventListener('submit',async e=>{
-  e.preventDefault();if(busy)return;notice();const name=$('name').value.trim(),school=$('school').value.trim(),access='' ;if(name.length<2||school.length<2){notice('Nama dan asal sekolah wajib diisi.');return;}
-  busy=true;$('start-btn').disabled=true;$('start-btn').textContent='Memuat soal…';
-  try{const data=await apiRetry({action:'quiz',name,school,access},(n,delay)=>{$('start-btn').textContent=delay?'Server sibuk / koneksi terganggu. Mencoba lagi…':`Memuat soal… (${n}/${MAX_TRIES})`;},5000);quiz=data.quiz;if(!quiz.questions.every(q=>letters.includes(q.key)))throw new Error('Backend belum menggunakan versi 3 atau kunci soal tidak valid.');identity={name,school,access};attempt=uuid();answers=Object.create(null);pending=null;render();show('quiz');}
-  catch(err){notice(err.message);}finally{busy=false;$('start-btn').disabled=false;$('start-btn').textContent='Mulai Pre-Test →';if(quiz)update();}
-});
-function grade(quiz,answers){
-  const total=quiz.questions.length;
-  const correct=quiz.questions.filter(q=>answers[q.id]===q.key).length;
-  const score=Math.round(correct/total*10000)/100;
-  return {correct,wrong:total-correct,total,score,status:score>=quiz.pass?'TUNTAS':'BELUM TUNTAS'};
-}
-function stash(){
-  // Simpan hanya hasil yang belum dikonfirmasi, bukan seluruh jawaban.
-  for(const type of ['sessionStorage','localStorage']){
-    try{window[type].setItem(STORAGE_KEY,JSON.stringify(pending));}catch(_){}
-  }
-}
-function clearStash(){
-  for(const type of ['sessionStorage','localStorage']){
-    try{const old=JSON.parse(window[type].getItem(STORAGE_KEY)||'null');if(!old||old.attempt===pending?.attempt)window[type].removeItem(STORAGE_KEY);}catch(_){}
-  }
-}
-function restoreStash(){
-  for(const type of ['sessionStorage','localStorage']){
-    try{const old=JSON.parse(window[type].getItem(STORAGE_KEY)||'null');if(old&&old.action==='submit'&&old.attempt&&old.result&&typeof old.result.score==='number')return old;}catch(_){}
-  }
-  return null;
-}
-function displayResult(p){
-  const r=p.result;
-  $('hero-title').textContent=p.title;$('result-name').textContent=p.name+' · '+p.school;
-  $('score').textContent=r.score.toLocaleString('id-ID');$('correct').textContent=r.correct;$('wrong').textContent=r.wrong;$('total').textContent=r.total;
-  $('status').textContent=r.status;$('status').classList.toggle('not-pass',r.status!=='TUNTAS');
-  $('result-msg').textContent=`Batas ketuntasan: ${p.pass}. Nilai dihitung otomatis pada perangkat Anda.`;
-  $('print-btn').disabled=true;$('retry-btn').hidden=true;notice();show('result');$('result').focus();
-}
-function saveStatus(msg,kind){const el=$('save-status');el.textContent=msg;el.className='saved '+kind;}
-async function sendResult(){
-  if(busy||!pending)return;
-  busy=true;$('retry-btn').hidden=true;saveStatus('Nilai sudah dihitung. Sedang menyimpan hasil ke database…','pending');
-  try{
-    const data=await apiRetry(pending,(n,delay)=>{
-      if(delay)saveStatus(`Nilai sudah dihitung. Koneksi terganggu atau server sibuk. Mencoba kembali dalam sekitar ${Math.ceil(delay/1000)} detik… Jangan tutup halaman.`,'pending');
-      else saveStatus(`Nilai sudah dihitung. Menyimpan hasil (${n}/${MAX_TRIES})…`,'pending');
-    },8000);
-    if(!data.result||data.result.score!==pending.result.score||data.result.correct!==pending.result.correct)throw new Error('Konfirmasi nilai tidak sesuai. Hubungi panitia.');
-    clearStash();pending=null;saveStatus('✓ Hasil telah tersimpan di database panitia.','');$('print-btn').disabled=false;
-  }catch(err){
-    if(err.code==='ALREADY_COMPLETED'){
-      clearStash();pending=null;saveStatus('Hasil ini tidak disimpan: identitas sudah tercatat pada sesi ini. Nilai di atas bukan hasil resmi.','failed');
-    }else{saveStatus('Penyimpanan belum terkonfirmasi: '+err.message+' Jangan kerjakan ulang. Tekan Kirim ulang hasil atau hubungi panitia. Simpan tangkapan layar hasil.','failed');$('retry-btn').hidden=false;}
-  }finally{busy=false;}
-}
-$('quiz-form').addEventListener('submit',e=>{
-  e.preventDefault();if(busy||pending||!quiz||Object.keys(answers).length!==quiz.questions.length)return;
-  if(!window.confirm('Selesaikan kuis sekarang? Jawaban akan dikunci dan nilai langsung ditampilkan.'))return;
-  pending={action:'submit',attempt,version:quiz.version,...identity,result:grade(quiz,answers),title:quiz.title,pass:quiz.pass};
-  stash();lockAnswers(true);displayResult(pending);sendResult();
-});
-$('retry-btn').addEventListener('click',sendResult);
-window.addEventListener('online',()=>{if(pending&&!busy&&!$('retry-btn').hidden)sendResult();});
-function reset(){quiz=null;identity=null;attempt=null;pending=null;answers=Object.create(null);$('start-form').reset();$('questions').replaceChildren();$('submit-btn').textContent='Selesai & lihat nilai';$('hero-title').textContent='Pre-Test Pelatihan Guru';$('hero-desc').textContent='PjBL dan PhET · Guru tingkat SMP';notice();show('intro');}
-$('restart-btn').addEventListener('click',()=>{if(busy)return;if(window.confirm(pending?'Pengiriman sebelumnya belum terkonfirmasi dan mungkin sudah tersimpan. Kembali ke awal?':'Jawaban yang belum dikirim akan hilang. Kembali ke awal?'))reset();});
-$('print-btn').addEventListener('click',()=>window.print());
-
-show('intro');
-
-// Pemulihan hasil belum terkonfirmasi pada browser/perangkat yang sama.
-const old=restoreStash();
-if(old){pending=old;displayResult(old);sendResult();}
+const $=id=>document.getElementById(id), letters=['A','B','C','D'];
+const KEY='donbosco-v7:'+String(window.QUIZ_API), MAX=5;
+let phase='TUTUP', exam=null, pending=null, busy=false, ticker=null, away=false, awayTimer=null, lastPerf=0, lastRemain=0;
+const pause=ms=>new Promise(r=>setTimeout(r,ms)), jitter=(a,b)=>Math.round(a+Math.random()*(b-a));
+const normalize=x=>String(x).normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+function uuid(){return crypto.randomUUID();}
+function notice(s=''){ $('notice').textContent=s;$('notice').hidden=!s; }
+function show(id){for(const x of ['intro','quiz','result'])$(x).hidden=x!==id;$('hero').hidden=id==='intro';document.body.classList.toggle('completed',id==='result');window.scrollTo(0,0);}
+function localPut(k,v){try{localStorage.setItem(KEY+':'+k,JSON.stringify(v));return true;}catch(_){try{sessionStorage.setItem(KEY+':'+k,JSON.stringify(v));return true;}catch(_){return false;}}}
+function localGet(k){for(const store of ['localStorage','sessionStorage'])try{const v=JSON.parse(window[store].getItem(KEY+':'+k)||'null');if(v)return v;}catch(_){}return null;}
+function localClear(k){for(const store of ['localStorage','sessionStorage'])try{window[store].removeItem(KEY+':'+k);}catch(_){}}
+function saveExam(){if(!localPut('exam',exam))notice('Penyimpanan browser tidak tersedia. Jangan tutup atau muat ulang halaman selama ujian.');}
+function err(msg,retry=false,code=''){return Object.assign(new Error(msg),{retryable:retry,code});}
+async function api(b){const url=window.QUIZ_API;if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url||''))throw err('URL backend di config.js belum benar.');const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),45000);try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(b),credentials:'omit',redirect:'follow',signal:ctrl.signal});if(!res.ok)throw err('HTTP '+res.status,res.status===429||res.status===408||res.status>=500);let d;try{d=await res.json();}catch(_){throw err('Respons backend tidak valid. Periksa deployment Anyone.',true);}if(!d.ok)throw err(d.error||'Permintaan gagal.',d.code==='BUSY',d.code);return d;}catch(e){if(e.name==='AbortError'||e instanceof TypeError)throw err('Koneksi terganggu atau server sibuk.',true);throw e;}finally{clearTimeout(t);}}
+async function retry(b,cb=()=>{},initial=1500){await pause(jitter(0,initial));for(let n=1;n<=MAX;n++){cb(n,0);try{return await api(b);}catch(e){if(!e.retryable||n===MAX)throw e;const wait=jitter(1200*2**(n-1),3500*2**(n-1));cb(n,wait);await pause(wait);}}}
+const phaseName=p=>p==='PRETEST'?'Pre-Test':p==='POSTTEST'?'Post-Test':'Sesi ditutup';
+function paintPhase(){const open=phase!=='TUTUP';$('phase-tag').textContent=open?phaseName(phase).toUpperCase()+' · GURU SMP':'SESI BELUM DIBUKA';$('start-btn').disabled=!open||busy;$('start-btn').textContent=open?'Mulai '+phaseName(phase)+' →':'Sesi belum dibuka';}
+async function state(){if(busy)return;busy=true;$('start-btn').disabled=true;$('reload-state').disabled=true;notice();try{const d=await retry({action:'state'},()=>{},1000);if(d.version!==7||!['PRETEST','POSTTEST','TUTUP'].includes(d.phase))throw err('Backend belum menggunakan V7. Hubungi panitia.');phase=d.phase;if(phase==='TUTUP')notice('Sesi ujian belum dibuka. Tunggu arahan panitia, kemudian klik Periksa sesi aktif.');}catch(e){phase='TUTUP';notice(e.message);}finally{busy=false;$('reload-state').disabled=false;paintPhase();}}
+$('reload-state').addEventListener('click',state);
+function nowRemain(){return Math.max(0,Math.min(exam.deadline-(Date.now()+exam.offset),lastRemain-(performance.now()-lastPerf)));}
+function update(){const n=Object.keys(exam.answers).length,t=exam.quiz.questions.length;$('progress').max=t;$('progress').value=n;$('progress-text').textContent=`${n} / ${t}`;$('remaining').textContent=n===t?'Semua soal telah dijawab. Anda dapat menyelesaikan tes.':`${t-n} soal belum dijawab. Saat waktu habis, soal kosong bernilai 0.`;$('submit-btn').disabled=n!==t||busy;$('warnings').textContent=exam.warnings;}
+function render(){const q=exam.quiz;$('hero-title').textContent=q.title;$('hero-desc').textContent=q.description;$('participant').textContent=exam.name+' · '+exam.school;$('instructions').textContent=`${q.questions.length} soal · 15 menit · Batas ketuntasan ${q.pass}`;$('warning-box').hidden=exam.warnings===0;$('warning-box').textContent=exam.warnings?'Peringatan: perpindahan layar tercatat '+exam.warnings+' kali. Tetap pada halaman ujian.':'';const c=$('questions');c.replaceChildren();q.questions.forEach((item,i)=>{const fs=document.createElement('fieldset');fs.className='panel';const lg=document.createElement('legend');const num=document.createElement('span');num.className='question-number';num.textContent=(i+1)+'. ';lg.append(num,document.createTextNode(item.text));fs.append(lg);item.options.forEach((opt,j)=>{const l=document.createElement('label');l.className='choice';const inp=document.createElement('input');inp.type='radio';inp.name='q'+i;inp.value=letters[j];inp.checked=exam.answers[item.id]===inp.value;inp.addEventListener('change',()=>{if(!exam||pending||nowRemain()<=0){tick();return;}exam.answers[item.id]=inp.value;saveExam();update();});const txt=document.createElement('span'),b=document.createElement('b');b.textContent=letters[j]+'. ';txt.append(b,document.createTextNode(opt));l.append(inp,txt);fs.append(l);});c.append(fs);});show('quiz');update();}
+function tick(){if(!exam||!exam.quiz||pending)return;const ms=nowRemain(),s=Math.ceil(ms/1000);$('timer').textContent=`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;$('timer').classList.toggle('urgent',s<=60);if(ms<=0)finish('timeout');}
+function activate(){lastPerf=performance.now();lastRemain=Math.max(0,exam.deadline-(Date.now()+exam.offset));away=false;render();clearInterval(ticker);ticker=setInterval(tick,250);tick();}
+async function start(draft){busy=true;notice();$('start-btn').disabled=true;$('reload-state').disabled=true;try{const data=await retry({action:'start7',phase:draft.phase,name:draft.name,school:draft.school,attempt:draft.attempt},(n,wait)=>{$('start-btn').textContent=wait?'Server sibuk. Mencoba kembali…':`Memuat soal (${n}/${MAX})…`;},4000);if(!data.quiz||!Number.isFinite(data.deadline)||!Number.isFinite(data.started)||!Number.isFinite(data.serverNow))throw err('Backend tidak sesuai V7.');exam={...draft,quiz:data.quiz,deadline:data.deadline,started:data.started,offset:data.serverNow-Date.now(),answers:{},warnings:0};saveExam();busy=false;activate();}catch(e){notice(e.message);if(['ALREADY_COMPLETED','CLOSED','IN_PROGRESS','INVALID'].includes(e.code)){localClear('exam');exam=null;} }finally{busy=false;$('reload-state').disabled=false;paintPhase();}}
+$('start-form').addEventListener('submit',e=>{e.preventDefault();if(busy||phase==='TUTUP')return;const name=$('name').value.trim(),school=$('school').value.trim();if(name.length<2||school.length<2){notice('Nama dan sekolah wajib diisi.');return;}const old=localGet('exam');if(old&&!old.quiz&&(old.phase!==phase||normalize(old.name)!==normalize(name)||normalize(old.school)!==normalize(school))){notice('Ada sesi yang belum terkonfirmasi pada browser ini. Gunakan identitas semula atau hubungi panitia.');return;}const draft=old&&!old.quiz?old:{name,school,phase,attempt:uuid()};exam=draft;saveExam();start(draft);});
+// Satu kejadian per episode meninggalkan layar; panggilan/izin browser juga dapat memicu.
+function markAway(){if(!exam?.quiz||pending||$('quiz').hidden||away)return;away=true;exam.warnings++;saveExam();$('warnings').textContent=exam.warnings;$('warning-box').hidden=false;$('warning-box').textContent=`PERINGATAN ${exam.warnings}: Anda meninggalkan layar ujian. Kembali ke halaman ujian. Waktu tetap berjalan. Kejadian dicatat untuk panitia.`;}
+function back(){if(!document.hidden&&document.hasFocus()){clearTimeout(awayTimer);away=false;tick();}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(awayTimer);markAway();}else back();});window.addEventListener('blur',()=>{clearTimeout(awayTimer);awayTimer=setTimeout(()=>{if(document.hidden||!document.hasFocus())markAway();},500);});window.addEventListener('focus',back);
+function finish(reason){if(!exam?.quiz||pending)return;clearInterval(ticker);clearTimeout(awayTimer);const q=exam.quiz,total=q.questions.length,correct=q.questions.filter(x=>exam.answers[x.id]===x.key).length,score=Math.round(correct/total*10000)/100;const duration=reason==='timeout'?900:Math.min(900,Math.max(0,Math.round((900000-nowRemain())/1000)));pending={action:'submit7',attempt:exam.attempt,phase:exam.phase,name:exam.name,school:exam.school,version:q.version,title:q.title,pass:q.pass,result:{correct,wrong:total-correct,total,score,status:score>=q.pass?'TUNTAS':'BELUM TUNTAS'},warnings:exam.warnings,duration,reason};const stored=localPut('pending',pending);if(stored)localClear('exam');$('questions').querySelectorAll('input').forEach(x=>x.disabled=true);display(pending);if(!stored)notice('Penyimpanan browser tidak tersedia. Jangan tutup halaman sebelum hasil terkonfirmasi.');send();}
+$('quiz-form').addEventListener('submit',e=>{e.preventDefault();if(!exam||pending||busy)return;if(nowRemain()<=0){finish('timeout');return;}if(Object.keys(exam.answers).length!==exam.quiz.questions.length)return;if(confirm('Selesaikan ujian? Jawaban akan dikunci.'))finish(nowRemain()<=0?'timeout':'manual');});
+function display(p){const r=p.result;$('hero-title').textContent=p.title;$('result-name').textContent=p.name+' · '+p.school;$('score').textContent=r.score.toLocaleString('id-ID');$('correct').textContent=r.correct;$('wrong').textContent=r.wrong;$('total').textContent=r.total;$('status').textContent=r.status;$('status').classList.toggle('not-pass',r.status!=='TUNTAS');$('result-msg').textContent=`${phaseName(p.phase)} · ${p.reason==='timeout'?'Waktu habis — dikirim otomatis.':'Ujian selesai.'} Peringatan layar: ${p.warnings}.`;$('comparison').hidden=true;$('comparison').replaceChildren();$('retry-btn').hidden=true;$('print-btn').disabled=true;$('home-btn').hidden=true;saveStatus('Nilai telah dihitung. Menunggu konfirmasi penyimpanan…','pending');notice();show('result');$('result').focus();}
+function saveStatus(s,k=''){$('save-status').textContent=s;$('save-status').className='saved '+k;}
+function comparison(c){const root=$('comparison');root.replaceChildren();root.hidden=false;root.className='compare-card';const add=(tag,text,cls,parent=root)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e;};add('h2','Perbandingan hasil evaluasi');const g=add('div','','compare-grid');for(const [label,v] of [['Pre-Test',c.pre],['Post-Test',c.post]]){const box=add('div','','',g);add('small',label,'',box);add('strong',v===null?'—':String(v),'',box);}if(c.pre===null||c.post===null){add('p','Nilai Pre-Test belum ditemukan. Pastikan nama dan sekolah sama; hubungi panitia.','compare-note');return;}for(const [label,v] of [['Pre-Test',c.pre],['Post-Test',c.post]]){const row=add('div',label,'compare-row');add('b',String(v),'',row);const track=add('div','','compare-track');const fill=add('span','','',track);fill.style.width=Math.max(0,Math.min(100,v))+'%';}const delta=c.post-c.pre;add('p',`Selisih nilai: ${delta>0?'+':''}${delta} poin`,'compare-delta');if(c.pre===100)add('p','N-Gain tidak terdefinisi karena nilai awal 100.','compare-note');else{const n=delta/(100-c.pre),cat=n>=.7?'Tinggi':n>=.3?'Sedang':n>=0?'Rendah':'Menurun';add('p',`N-Gain: ${n.toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2})} · ${cat}`,'compare-delta');}}
+async function send(){if(busy||!pending)return;busy=true;$('retry-btn').hidden=true;try{const d=await retry(pending,(n,w)=>saveStatus(w?`Server sibuk atau koneksi terganggu. Mencoba kembali dalam ${Math.ceil(w/1000)} detik…`:`Menyimpan hasil (${n}/${MAX})…`,'pending'),8000);if(!d.result||d.result.score!==pending.result.score||d.result.correct!==pending.result.correct)throw err('Konfirmasi nilai tidak sesuai. Hubungi panitia.');const completed=pending;localClear('pending');localClear('exam');pending=null;exam=null;if(completed.phase==='POSTTEST'&&d.comparison)comparison(d.comparison);saveStatus('✓ Hasil telah tersimpan di database panitia.');$('print-btn').disabled=false;$('home-btn').hidden=false;}catch(e){if(e.code==='ALREADY_COMPLETED'){localClear('pending');localClear('exam');pending=null;exam=null;saveStatus('Hasil ini tidak disimpan karena peserta telah tercatat sebelumnya. Hubungi panitia.','failed');$('home-btn').hidden=false;}else{saveStatus('Hasil belum terkonfirmasi: '+e.message+' Jangan ulangi ujian. Tekan Kirim ulang hasil atau hubungi panitia.','failed');$('retry-btn').hidden=false;}}finally{busy=false;}}
+$('retry-btn').addEventListener('click',send);$('print-btn').addEventListener('click',()=>window.print());$('home-btn').addEventListener('click',()=>{if(busy||pending)return;show('intro');$('start-form').reset();state();});window.addEventListener('online',()=>{if(pending&&!busy)send();});
+// Pemulihan jawaban dan tenggat setelah refresh; pending hasil diprioritaskan.
+show('intro');pending=localGet('pending');exam=localGet('exam');if(pending?.action==='submit7'){display(pending);send();}else if(exam?.quiz&&exam.attempt){activate();}else if(exam?.attempt){phase=exam.phase;$('name').value=exam.name;$('school').value=exam.school;start(exam);}else{exam=null;state();}

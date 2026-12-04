@@ -2,8 +2,8 @@
 <html lang="id">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#123d54"><title>Quiz Digital | Pre-Test YPK Don Bosco K.A. Medan</title>
-<link rel="stylesheet" href="style.css?v=5"><script src="config.js?v=5" defer></script><script src="app.js?v=6" defer></script>
+<meta name="theme-color" content="#123d54"><title>Quiz Digital | Pre-Test &amp; Post-Test YPK Don Bosco K.A. Medan</title>
+<link rel="stylesheet" href="style.css?v=7"><script src="config.js?v=5" defer></script><script src="app.js?v=7" defer></script>
 </head>
 <body>
 <header class="top"><div class="top-inner"><div class="brand"><span class="brand-icon" aria-hidden="true">✓</span><div><strong>QUIZ DIGITAL</strong><small>Evaluasi Pelatihan Guru</small></div></div><span class="top-label">YPK DON BOSCO KAM</span></div></header>
@@ -17,19 +17,19 @@
     <div class="gold-line" aria-hidden="true"></div>
     <h1 class="event-title">Pelatihan Inovasi Model Pembelajaran bagi Guru tingkat SD dan SMP se-YPK Don Bosco KAM</h1>
     <p class="event-meta">4–5 dan 7–10 Desember 2026</p>
-    <span class="pretest-tag">PRE-TEST · GURU SMP</span>
+    <span id="phase-tag" class="pretest-tag">MEMUAT SESI…</span>
     <p class="subject">Project-Based Learning (PjBL) &amp; Simulasi PhET</p>
   </div>
   <div class="login-body">
     <div class="step-label">IDENTITAS PESERTA</div>
     <h2>Selamat datang, Bapak/Ibu Guru</h2>
-    <p class="muted">Lengkapi identitas untuk memulai Pre-Test. Gunakan nama lengkap dan asal sekolah yang konsisten.</p>
-    <form id="start-form"><label for="name">Nama Guru</label><input id="name" required minlength="2" maxlength="120" autocomplete="name" placeholder="Masukkan nama lengkap"><label for="school">Asal Sekolah</label><input id="school" required minlength="2" maxlength="160" autocomplete="organization" placeholder="Masukkan nama sekolah"><button id="start-btn" type="submit" class="primary">Mulai Pre-Test <span aria-hidden="true">→</span></button></form>
-    <div class="login-facts"><span>10 soal pilihan berganda</span><span>1 kali per sesi</span><span>Nilai langsung tampil</span></div>
-    <p class="privacy-note">Hasil evaluasi tersimpan di database panitia. Pastikan penyimpanan terkonfirmasi sebelum menutup halaman.</p>
+    <p class="muted">Lengkapi identitas untuk mengikuti tes. Gunakan nama lengkap dan asal sekolah yang sama pada kedua tes.</p>
+    <form id="start-form"><label for="name">Nama Guru</label><input id="name" required minlength="2" maxlength="120" autocomplete="name" placeholder="Masukkan nama lengkap"><label for="school">Asal Sekolah</label><input id="school" required minlength="2" maxlength="160" autocomplete="organization" placeholder="Masukkan nama sekolah"><button id="start-btn" type="submit" class="primary" disabled>Memuat sesi <span aria-hidden="true">→</span></button></form>
+    <div class="login-facts"><span>10 soal pilihan berganda</span><span>15 menit</span><span>1 kali per tes</span><span>Nilai langsung tampil</span></div>
+    <div class="tip">Waktu berjalan terus selama ujian, termasuk ketika berpindah tab atau aplikasi. Perpindahan layar terdeteksi akan dicatat; jawaban terkirim otomatis ketika waktu habis. Gunakan browser yang sama jika perlu melanjutkan ujian.</div><button id="reload-state" class="secondary" type="button">Periksa sesi aktif</button><p class="privacy-note">Hasil evaluasi tersimpan di database panitia. Pastikan penyimpanan terkonfirmasi sebelum menutup halaman.</p>
   </div>
 </section>
-<section id="quiz" hidden><div class="panel progress-panel"><div class="progress-head"><div><div class="step-label">LANGKAH 02</div><h2>Kerjakan kuis</h2></div><strong id="progress-text">0 / 0</strong></div><progress id="progress" max="1" value="0"></progress><p class="muted" id="participant"></p><p class="muted" id="instructions"></p></div><form id="quiz-form"><div id="questions"></div><div class="panel submit-panel"><p id="remaining" class="muted"></p><button class="primary" id="submit-btn" type="submit" disabled>Selesai & lihat nilai</button><button class="secondary" id="restart-btn" type="button">Kembali ke identitas</button></div></form></section>
-<section id="result" class="panel result" hidden tabindex="-1"><div class="step-label">LANGKAH 03 · HASIL EVALUASI</div><h2>Hasil kuis Anda</h2><p id="result-name" class="muted"></p><div class="score-ring"><strong id="score">0</strong><span>dari 100</span></div><p id="status" class="status"></p><div class="metrics"><div><strong id="correct">0</strong><span>Benar</span></div><div><strong id="wrong">0</strong><span>Salah</span></div><div><strong id="total">0</strong><span>Jumlah soal</span></div></div><p id="result-msg" class="muted"></p><p id="save-status" class="saved" role="status" aria-live="polite">Hasil belum tersimpan.</p><button id="retry-btn" class="secondary" type="button" hidden>Kirim ulang hasil</button><button id="print-btn" class="primary" type="button" disabled>Cetak / simpan hasil</button><p class="tip">Jawaban sudah dikunci. Jika server sibuk, hasil akan dikirim ulang otomatis. Jangan tutup halaman sebelum penyimpanan terkonfirmasi.</p></section>
-<footer>QUIZ DIGITAL · Pre-Test Pelatihan Guru YPK Don Bosco K.A. Medan · V6</footer>
+<section id="quiz" hidden><div class="exam-bar"><div><small>SISA WAKTU</small><strong id="timer">15:00</strong></div><div><small>PERINGATAN LAYAR</small><strong id="warnings">0</strong></div></div><div id="warning-box" class="screen-warning" role="alert" hidden></div><div class="panel progress-panel"><div class="progress-head"><div><div class="step-label">LANGKAH 02</div><h2>Kerjakan kuis</h2></div><strong id="progress-text">0 / 0</strong></div><progress id="progress" max="1" value="0"></progress><p class="muted" id="participant"></p><p class="muted" id="instructions"></p></div><form id="quiz-form"><div id="questions"></div><div class="panel submit-panel"><p id="remaining" class="muted"></p><button class="primary" id="submit-btn" type="submit" disabled>Selesai & lihat nilai</button></div></form></section>
+<section id="result" class="panel result" hidden tabindex="-1"><div class="step-label">LANGKAH 03 · HASIL EVALUASI</div><h2>Hasil kuis Anda</h2><p id="result-name" class="muted"></p><div class="score-ring"><strong id="score">0</strong><span>dari 100</span></div><p id="status" class="status"></p><div class="metrics"><div><strong id="correct">0</strong><span>Benar</span></div><div><strong id="wrong">0</strong><span>Salah</span></div><div><strong id="total">0</strong><span>Jumlah soal</span></div></div><p id="result-msg" class="muted"></p><div id="comparison" hidden></div><p id="save-status" class="saved" role="status" aria-live="polite">Hasil belum tersimpan.</p><button id="retry-btn" class="secondary" type="button" hidden>Kirim ulang hasil</button><button id="home-btn" class="secondary" type="button" hidden>Kembali ke halaman awal</button><button id="print-btn" class="primary" type="button" disabled>Cetak / simpan hasil</button><p class="tip">Jawaban sudah dikunci. Jika server sibuk, hasil akan dikirim ulang otomatis. Jangan tutup halaman sebelum penyimpanan terkonfirmasi.</p></section>
+<footer>QUIZ DIGITAL · Pre-Test &amp; Post-Test YPK Don Bosco K.A. Medan · V7</footer>
 </main></body></html>
